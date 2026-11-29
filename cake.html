@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Happy Birthday · 17</title>
+<meta name="description" content="Happy Birthday · 17 —— 三层粒子生日蛋糕，17 根蜡烛，轻点吹灭">
+<meta property="og:title" content="Happy Birthday · 17">
+<meta property="og:description" content="三层粒子生日蛋糕，17 根蜡烛，轻点吹灭">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Happy Birthday · 17">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #000;
+    background-image: radial-gradient(110% 75% at 50% 42%, #14100c 0%, #070806 45%, #000 100%);
+  }
+
+  canvas { position: fixed; inset: 0; display: block; }
+  #gl  { z-index: 1; touch-action: none; }
+  #fx  { z-index: 2; pointer-events: none; }
+
+  #titles {
+    position: fixed;
+    z-index: 3;
+    left: clamp(18px, 2.6vw, 46px);
+    top: 30vh;
+    pointer-events: none;
+    opacity: 0;
+    animation: fadeIn 1.6s .4s ease forwards;
+  }
+
+  #titles .line1, #titles .line2 {
+    display: block;
+    font-family: "Monotype Corsiva", "Segoe Script", "Brush Script MT",
+                 "Snell Roundhand", "Apple Chancery", "URW Chancery L", cursive;
+    font-size: clamp(20px, 4.8vh, 50px);
+    line-height: 1.15;
+    color: #fff8ee;
+    letter-spacing: .6px;
+    white-space: nowrap;
+    text-shadow: 0 0 18px rgba(255, 200, 140, .55), 0 0 46px rgba(255, 160, 90, .22);
+  }
+
+  #titles .line2 {
+    margin-top: .10em;
+    font-size: clamp(26px, 7.6vh, 74px);
+    color: #ffd9a8;
+    letter-spacing: 2px;
+    text-shadow: 0 0 22px rgba(255, 186, 120, .7), 0 0 60px rgba(255, 150, 80, .28);
+  }
+
+  #hint {
+    position: fixed;
+    z-index: 3;
+    left: clamp(18px, 2.6vw, 46px);
+    bottom: 6vh;
+    font: 400 12px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    letter-spacing: .14em;
+    color: rgba(255, 236, 210, .62);
+    text-shadow: 0 0 6px rgba(0,0,0,.9), 0 1px 3px rgba(0,0,0,.9);
+    pointer-events: none;
+    transition: opacity 1.2s ease;
+  }
+  #hint.hide { opacity: 0; }
+
+  #credit {
+    position: fixed;
+    z-index: 3;
+    right: 14px; bottom: 12px;
+    font: 400 10px/1.4 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: rgba(255, 235, 215, .22);
+    pointer-events: none;
+  }
+
+  @media (max-width: 700px) {
+    #titles { top: 8vh; }
+    #titles .line1 { font-size: clamp(18px, 7vw, 34px); }
+    #titles .line2 { font-size: clamp(13px, 4.6vw, 22px); }
+  }
+
+  @keyframes fadeIn { to { opacity: 1; } }
+
+  #fallback {
+    position: fixed; inset: 0; z-index: 4;
+    display: none; place-items: center;
+    padding: 24px; text-align: center;
+    font: 400 14px/1.9 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: #c7b6a3; background: #000;
+  }
+  #fallback .big { font-size: 20px; color: #fff; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+
+<canvas id="gl"></canvas>
+<canvas id="fx"></canvas>
+
+<div id="titles">
+  <span class="line1" id="line1">Happy Birthday</span>
+  <span class="line2" id="line2">17</span>
+</div>
+
+<div id="hint">拖动可以转 · 点一下吹蜡烛</div>
+<div id="credit">17 岁生日蛋糕 · 粒子 WebGL</div>
+
+<div id="fallback">
+  <div>
+    <div class="big">这个浏览器没有开启 WebGL</div>
+    换 Chrome / Edge / Safari 打开，或在设置里开启硬件加速。
+  </div>
+</div>
+
+<script>
+"use strict";
+
+/* =====================================================================
+ *  可调参数
+ * ===================================================================== */
+const CONFIG = {
+  line1: "Happy Birthday",
+  line2: "17",                 // 想写名字/岁数，改这两行
+
+  scale:     0.82,              // 整体缩放（配合相机取景）
+  camDist:   40.0,             // 相机距离（超长焦，几乎没有透视变形）
+  camHeight:  9.0,             // 相机高度（略高于蛋糕顶）
+  pitch:     -0.15,            // 负角度 = 俯视
+  fov:       3.0,              // 焦距系数：越大越"长焦"
+
+  points: {
+    tier1: 32000,              // 最下层蛋糕体
+    tier2: 21000,
+    tier3: 14000,
+    top:   6000,               // 蛋糕顶面
+    icing:  3000,              // 奶油裱边
+    candle: 240,               // 每根蜡烛的粒子数
+    flame:  22,                // 每簇火苗的粒子数
+    bokeh:  300,               // 背景光斑
+    plate:  700                // 托盘边缘
+  },
+
+  speed: 0.0038,               // 自转速度（60fps 基准）
+  glow: 0.90,
+  bloom: 0.022,
+  confetti: 46                 // 背景飘落的彩纸数量
+};
+
+document.getElementById("line1").textContent = CONFIG.line1;
+document.getElementById("line2").textContent = CONFIG.line2;
+
+/* =====================================================================
+ *  工具
+ * ===================================================================== */
+const TAU  = Math.PI * 2;
+const rnd  = () => Math.random();
+const uni  = (a, b) => a + Math.random() * (b - a);
+const irnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+
+/* 粒子容器 */
+const pos = [], col = [], aux = [];   // aux = [尺寸倍数, 类型: 0 普通 / 1 火苗 / 2 光斑]
+
+function put(x, y, z, r, g, b, phase, sizeMul, type) {
+  pos.push(x, y, z);
+  col.push(r / 255, g / 255, b / 255, phase === undefined ? rnd() : phase);  // 颜色归一化到 0~1
+  aux.push(sizeMul === undefined ? 1 : sizeMul, type === undefined ? 0 : type);
+}
+
+/* =====================================================================
+ *  蛋糕主体 —— 三层圆柱（粒子贴在圆柱侧面，形成体积感）
+ * ===================================================================== */
+const TIERS = [
+  { r: 5.6, y0: 0,   y1: 2.9, n: CONFIG.points.tier1, base: [243, 160, 180], tint: [252, 214, 224] },
+  { r: 4.4, y0: 2.9, y1: 5.5, n: CONFIG.points.tier2, base: [250, 226, 192], tint: [254, 242, 220] },
+  { r: 3.2, y0: 5.5, y1: 7.7, n: CONFIG.points.tier3, base: [252, 247, 240], tint: [255, 252, 248] }
+];
+
+function buildTiers() {
+  for (const t of TIERS) {
+    // 侧面
+    for (let i = 0; i < t.n; i++) {
+      const a = rnd() * TAU;
+      const yf = rnd();
+      const y = t.y0 + yf * (t.y1 - t.y0);
+      const r = t.r * (1 + uni(-0.015, 0.015));
+
+      // 上亮下暗一点点，模拟灯光
+      const k = 0.86 + 0.14 * yf;
+      const j = uni(-7, 7);
+
+      put(
+        Math.cos(a) * r, y, Math.sin(a) * r,
+        Math.min(255, t.base[0] * k + j),
+        Math.min(255, t.base[1] * k + j),
+        Math.min(255, t.base[2] * k + j)
+      );
+    }
+  }
+}
+
+/* 顶层表面（每层露出来的那个圆环） */
+function buildTops() {
+  const inner = [TIERS[1].r * 0.985, TIERS[2].r * 0.985, 0];
+  const weights = [2300, 1900, 1800];
+
+  for (let ti = 0; ti < TIERS.length; ti++) {
+    const t = TIERS[ti];
+    const r0 = inner[ti];
+    for (let i = 0; i < weights[ti]; i++) {
+      const rr2 = r0 * r0 + rnd() * (t.r * t.r - r0 * r0);
+      const r = Math.sqrt(rr2) * 0.99;
+      const a = rnd() * TAU;
+      const j = uni(-5, 5);
+      put(
+        Math.cos(a) * r, t.y1 + uni(0, 0.09), Math.sin(a) * r,
+        Math.min(255, t.tint[0] + j), Math.min(255, t.tint[1] + j), Math.min(255, t.tint[2] + j)
+      );
+    }
+  }
+}
+
+/* 彩色糖粒：撒在每层露出的顶面上，一眼看出是生日蛋糕 */
+const SPRINKLES = [
+  [255, 138, 174], [255, 209, 102], [143, 227, 180], [143, 187, 255], [201, 166, 255], [255, 240, 194]
+];
+function buildSprinkles() {
+  const inner = [TIERS[1].r * 0.95, TIERS[2].r * 0.95, 0];
+  const n = [260, 220, 200];
+  for (let ti = 0; ti < TIERS.length; ti++) {
+    const t = TIERS[ti], r0 = inner[ti];
+    for (let i = 0; i < n[ti]; i++) {
+      const rr2 = r0 * r0 + rnd() * (t.r * t.r - r0 * r0);
+      const r = Math.sqrt(rr2) * 0.96;
+      const a = rnd() * TAU;
+      const c = SPRINKLES[irnd(0, SPRINKLES.length - 1)];
+      put(Math.cos(a) * r, t.y1 + uni(0.02, 0.08), Math.sin(a) * r, c[0], c[1], c[2], rnd(), uni(1.0, 1.5));
+    }
+  }
+}
+
+/* 奶油裱边：每层顶部一圈波浪状下垂的白奶油 */
+function buildIcing() {
+  const per = Math.floor(CONFIG.points.icing / 3);
+  for (const t of TIERS) {
+    for (let i = 0; i < per; i++) {
+      const a = rnd() * TAU;
+      // 波浪深度：sin 的几次方，形成滴落感
+      const w = Math.pow(0.5 + 0.5 * Math.sin(a * 11 + 2.0), 2);
+      const drip = 0.12 + 0.55 * w;
+
+      const top = rnd() < 0.25;                 // 少量点铺在顶面边缘
+      const s = Math.pow(rnd(), 1.25);
+
+      const y = top ? t.y1 + 0.06 : t.y1 + 0.10 - s * drip;
+      const rr = t.r * (1.05 + 0.02 * Math.sin(a * 22)) * (top ? 0.94 : 1);
+      const j = uni(-4, 4);
+
+      put(
+        Math.cos(a) * rr, y, Math.sin(a) * rr,
+        250 + j, 246 + j, 243 + j
+      );
+    }
+  }
+}
+
+/* =====================================================================
+ *  17 根蜡烛（外圈 9 + 内圈 8）
+ * ===================================================================== */
+const CANDLES = [];
+function buildCandles() {
+  const baseY = TIERS[2].y1;
+  const H = 1.72, R = 0.22;
+
+  const spots = [];
+  for (let i = 0; i < 9; i++) {
+    const a = i * TAU / 9 + 0.25;
+    spots.push([Math.cos(a) * 2.7, Math.sin(a) * 2.7, 0]);
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = i * TAU / 8 + 0.7;
+    spots.push([Math.cos(a) * 1.45, Math.sin(a) * 1.45, 1]);
+  }
+
+  const palette = [[255, 138, 168], [150, 214, 255], [255, 214, 130], [178, 236, 190], [214, 176, 255]];
+
+  // 吹灭顺序打乱，让蜡烛一根根灭掉
+  const order = spots.map((_, i) => i).sort(() => rnd() - 0.5);
+
+  for (let ci = 0; ci < spots.length; ci++) {
+    const [cx, cz, inner] = spots[ci];
+    const cc = palette[ci % palette.length];
+    const phase = (order[ci] + 0.5) / spots.length;   // 0~1，决定先后熄灭
+
+    // 蜡烛体
+    for (let i = 0; i < CONFIG.points.candle; i++) {
+      const yf = rnd();
+      const y = baseY + yf * H;
+      const a = rnd() * TAU;
+      const r = R * (1 + uni(-0.04, 0.04));
+      const stripe = Math.floor((y - baseY) / 0.24) % 2;
+      const c = stripe ? [252, 249, 244] : cc;
+      const j = uni(-4, 4);
+      put(
+        cx + Math.cos(a) * r, y, cz + Math.sin(a) * r,
+        Math.min(255, c[0] + j), Math.min(255, c[1] + j), Math.min(255, c[2] + j),
+        undefined, 1, 0
+      );
+    }
+
+    // 烛芯
+    for (let i = 0; i < 5; i++) {
+      put(cx + uni(-0.03, 0.03), baseY + H + 0.04, cz + uni(-0.03, 0.03), 60, 45, 38);
+    }
+
+    // 火苗（水滴形，向上收尖）
+    for (let i = 0; i < CONFIG.points.flame; i++) {
+      const t = Math.pow(rnd(), 0.75);              // 0 底 → 1 尖
+      const rr = 0.11 * Math.pow(1 - t, 0.62) * Math.sqrt(rnd()) + 0.012;
+      const a = rnd() * TAU;
+      const y = baseY + H + 0.06 + t * 0.55;
+
+      // 颜色：底部橙黄，顶部亮白
+      const mix = 0.35 + 0.65 * (1 - t);
+      put(
+        cx + Math.cos(a) * rr, y, cz + Math.sin(a) * rr,
+        255,
+        Math.round(150 + 95 * mix),
+        Math.round(90 + 165 * mix),
+        phase, 1.4, 1
+      );
+    }
+
+    CANDLES.push({ x: cx, z: cz, y: baseY + H, phase });
+  }
+}
+
+/* =====================================================================
+ *  背景光斑 + 托盘边缘
+ * ===================================================================== */
+function buildBokeh() {
+  for (let i = 0; i < CONFIG.points.bokeh; i++) {
+    const b = uni(40, 74);
+    put(
+      uni(-14, 14), uni(0.5, 13), uni(-14, 14),
+      b + 90, b + 80, b + 62, rnd(), uni(1.1, 1.9), 2
+    );
+  }
+}
+
+function buildPlate() {
+  for (let i = 0; i < CONFIG.points.plate; i++) {
+    const a = rnd() * TAU;
+    const r = uni(5.4, 6.6);
+    const b = irnd(34, 62);
+    put(Math.cos(a) * r, -0.06, Math.sin(a) * r, b + 12, b + 4, b - 6, rnd(), 1);
+  }
+}
+
+buildPlate();                          // 托盘、光斑先画，沉到蛋糕后面
+buildBokeh();
+const CORE_START = pos.length / 3;
+buildTiers();
+buildTops();
+buildSprinkles();
+buildIcing();
+buildCandles();
+const CORE_END = pos.length / 3;        // 蛋糕本体的顶点区间，用于取景
+
+
+/* =====================================================================
+ *  WebGL
+ * ===================================================================== */
+const glCanvas = document.getElementById("gl");
+const gl = glCanvas.getContext("webgl", { alpha: false, antialias: true, depth: false }) ||
+          glCanvas.getContext("experimental-webgl");
+
+if (!gl) {
+  document.getElementById("fallback").style.display = "grid";
+  document.getElementById("titles").style.display = "none";
+  document.getElementById("hint").style.display = "none";
+  throw new Error("WebGL unavailable");
+}
+
+const VS = `
+attribute vec3 aPos;
+attribute vec4 aCol;     // rgb + 相位
+attribute vec2 aAux;     // 尺寸倍数 + 类型
+uniform float uAngle, uAspect, uSizeScale, uZoom, uSizeMul, uTime, uTwinkle, uBlow, uOffsetY;
+varying vec4 vCol;
+varying float vA;
+
+const float CAM_DIST   = ${CONFIG.camDist.toFixed(1)};
+const float CAM_HEIGHT = ${CONFIG.camHeight.toFixed(1)};
+const float PITCH      = ${CONFIG.pitch.toFixed(2)};
+
+void main() {
+  vec3 p = aPos;
+
+  /* --- 火苗：随时间轻微摆动 --- */
+  if (aAux.y > 0.5 && aAux.y < 1.5) {
+    float ph = aCol.w * 40.0;
+    p.x += sin(uTime * 3.1 + ph) * 0.05;
+    p.z += cos(uTime * 2.4 + ph) * 0.05;
+  }
+
+  /* --- 绕 Y 轴旋转 --- */
+  float cA = cos(uAngle), sA = sin(uAngle);
+  float xz = p.x * cA - p.z * sA;
+  float zz = p.x * sA + p.z * cA;
+
+  /* --- 俯仰 --- */
+  float cp = cos(PITCH), sp = sin(PITCH);
+  float yp = p.y * cp - zz * sp;
+  float zp = p.y * sp + zz * cp;
+  zp += CAM_DIST;
+  yp -= CAM_HEIGHT;
+
+  if (zp < 0.1) {
+    gl_Position = vec4(4.0, 4.0, 4.0, 1.0);
+    gl_PointSize = 0.0;
+    vCol = vec4(0.0); vA = 0.0;
+    return;
+  }
+
+  float f = (900.0 * ${CONFIG.fov.toFixed(2)}) / zp;
+  float X = 800.0 + xz * f;
+  float Y = 450.0 - yp * f;
+  gl_Position = vec4((X - 800.0) * uZoom / (450.0 * uAspect), (1.0 - (Y + uOffsetY) / 450.0) * uZoom, 0.0, 1.0);
+
+  float size = clamp(3.2 * (${CONFIG.camDist.toFixed(1)} / zp), 1.2, 9.0) * aAux.x;
+  gl_PointSize = clamp(size * uSizeScale * uZoom * 2.0 * uSizeMul, 1.0, 96.0);
+
+  float alpha = 1.0;
+  float tw = 1.0 + uTwinkle * sin(uTime * 2.2 + aCol.w * 6.28318);
+
+  if (aAux.y > 0.5 && aAux.y < 1.5) {
+    // 火苗：是否还亮着（吹灭时按相位依次灭）
+    float lit = step(uBlow * 1.06, aCol.w);
+    float flick = 0.84 + 0.16 * sin(uTime * 9.0 + aCol.w * 55.0)
+                       + 0.07 * sin(uTime * 23.0 + aCol.w * 91.0);
+    alpha = lit * flick;
+  } else if (aAux.y > 1.5) {
+    alpha = 0.75 + 0.25 * sin(uTime * 1.8 + aCol.w * 6.28318);   // 背景光斑呼吸
+  }
+
+  // 明暗：上亮下暗的高度渐变 + 左上柔和光
+  float lx = (X - 800.0) / 450.0;
+  float ly = (Y - 450.0) / 450.0;
+  float d = length(vec2(lx + 0.55, ly + 0.35));
+  float lamp = (0.84 + 0.26 * clamp(p.y / 9.2, 0.0, 1.0))
+             * (0.86 + 0.20 * (1.0 - smoothstep(0.15, 1.55, d)));
+
+  vCol = vec4(aCol.rgb * tw * lamp, 1.0);
+  vA = alpha;
+}`;
+
+const FS = `
+precision mediump float;
+varying vec4 vCol;
+varying float vA;
+uniform float uAlpha;
+
+void main() {
+  vec2 c = gl_PointCoord - vec2(0.5);
+  float d = length(c);
+  if (d > 0.5) discard;
+  float soft = smoothstep(0.5, 0.38, d);
+  float a = uAlpha * soft * vA;
+  gl_FragColor = vec4(vCol.rgb * a, a);
+}`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+
+const loc = {
+  aPos: gl.getAttribLocation(prog, "aPos"),
+  aCol: gl.getAttribLocation(prog, "aCol"),
+  aAux: gl.getAttribLocation(prog, "aAux"),
+  uAngle: gl.getUniformLocation(prog, "uAngle"),
+  uAspect: gl.getUniformLocation(prog, "uAspect"),
+  uSizeScale: gl.getUniformLocation(prog, "uSizeScale"),
+  uZoom: gl.getUniformLocation(prog, "uZoom"),
+  uSizeMul: gl.getUniformLocation(prog, "uSizeMul"),
+  uTime: gl.getUniformLocation(prog, "uTime"),
+  uTwinkle: gl.getUniformLocation(prog, "uTwinkle"),
+  uBlow: gl.getUniformLocation(prog, "uBlow"),
+  uOffsetY: gl.getUniformLocation(prog, "uOffsetY"),
+  uAlpha: gl.getUniformLocation(prog, "uAlpha")
+};
+
+function buffer(data, size, name) {
+  const b = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+  const a = loc[name];
+  gl.enableVertexAttribArray(a);
+  gl.vertexAttribPointer(a, size, gl.FLOAT, false, 0, 0);
+  return b;
+}
+
+/* 整体缩放到 CONFIG.scale（相机取景用） */
+for (let i = 0; i < pos.length; i++) pos[i] *= CONFIG.scale;
+
+buffer(pos, 3, "aPos");
+buffer(col, 4, "aCol");
+buffer(aux, 2, "aAux");
+const COUNT = pos.length / 3;
+
+/* =====================================================================
+ *  自动垂直居中：投影一遍所有粒子，取屏幕 Y 的上下界
+ * ===================================================================== */
+const offsetY = (() => {
+  const cp = Math.cos(CONFIG.pitch), sp = Math.sin(CONFIG.pitch);
+  let lo = 1e9, hi = -1e9;
+  for (let i = CORE_START * 3; i < CORE_END * 3; i += 3) {
+    const x = pos[i], y = pos[i + 1], z = pos[i + 2];
+    const yp = y * cp - z * sp;
+    const zp = y * sp + z * cp + CONFIG.camDist;
+    if (zp < 0.1) continue;
+    const Y = 450 - (yp - CONFIG.camHeight) * (900 * CONFIG.fov) / zp;
+    if (Y < lo) lo = Y;
+    if (Y > hi) hi = Y;
+  }
+  return 450 - (lo + hi) / 2;
+})();
+
+/* =====================================================================
+ *  彩纸（2D canvas）
+ * ===================================================================== */
+const fx = document.getElementById("fx");
+const ctx = fx.getContext("2d");
+
+let W = 0, Hh = 0, dpr = 1;
+const COLORS = ["#FF8FAE", "#FFD166", "#8FE3B4", "#8FBBFF", "#C9A6FF", "#FFF0C2"];
+let confetti = [];
+
+function newPiece(anywhere) {
+  return {
+    x: uni(0, W),
+    y: anywhere ? uni(-Hh, Hh) : uni(-60, -10),
+    w: uni(4, 8) * (Hh / 900 + 0.6),
+    h: uni(8, 14) * (Hh / 900 + 0.6),
+    vy: uni(24, 52) * (Hh / 900) + 14,
+    vx: uni(-18, 18),
+    rot: rnd() * TAU,
+    vr: uni(-2.2, 2.2),
+    color: COLORS[irnd(0, COLORS.length - 1)],
+    sway: uni(0.4, 1.2),
+    phase: rnd() * TAU
+  };
+}
+
+function resetConfetti() {
+  confetti = [];
+  for (let i = 0; i < CONFIG.confetti; i++) confetti.push(newPiece(true));
+}
+
+function drawConfetti(dt, t) {
+  ctx.clearRect(0, 0, W, Hh);
+  for (let i = 0; i < confetti.length; i++) {
+    const p = confetti[i];
+    p.y += p.vy * dt;
+    p.x += (p.vx + Math.sin(t * 1.6 + p.phase) * 26 * p.sway) * dt;
+    p.rot += p.vr * dt;
+
+    if (p.y > Hh + 30 || p.x < -40 || p.x > W + 40) {
+      confetti[i] = newPiece(false);
+      continue;
+    }
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* =====================================================================
+ *  尺寸
+ * ===================================================================== */
+function resize() {
+  W = window.innerWidth;
+  Hh = window.innerHeight;
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (W * Hh * dpr * dpr > 5.5e6) dpr = Math.min(dpr, 1.5);
+
+  for (const c of [glCanvas, fx]) {
+    c.width = Math.floor(W * dpr);
+    c.height = Math.floor(Hh * dpr);
+    c.style.width = W + "px";
+    c.style.height = Hh + "px";
+  }
+  gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  resetConfetti();
+}
+window.addEventListener("resize", resize);
+resize();
+
+/* =====================================================================
+ *  交互：拖动旋转 / 点击吹蜡烛
+ * ===================================================================== */
+let angle = 0;
+let dragging = false, lastX = 0, startX = 0, startT = 0, moved = false;
+let blow = 0, blowTarget = 0;      // 0 = 全亮，1 = 全灭
+
+glCanvas.addEventListener("pointerdown", (e) => {
+  dragging = true;
+  lastX = startX = e.clientX;
+  startT = performance.now();
+  moved = false;
+  glCanvas.setPointerCapture(e.pointerId);
+  glCanvas.style.cursor = "grabbing";
+});
+
+glCanvas.addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX;
+  if (Math.abs(e.clientX - startX) > 8) moved = true;
+  angle += dx * 0.006;
+  lastX = e.clientX;
+});
+
+function endDrag() {
+  if (!dragging) return;
+  dragging = false;
+  glCanvas.style.cursor = "grab";
+  if (!moved && performance.now() - startT < 700) {
+    blowTarget = blowTarget > 0.5 ? 0 : 1;     // 吹灭 / 重新点亮
+  }
+}
+glCanvas.addEventListener("pointerup", endDrag);
+glCanvas.addEventListener("pointercancel", endDrag);
+glCanvas.style.cursor = "grab";
+
+/* =====================================================================
+ *  渲染
+ * ===================================================================== */
+gl.clearColor(0, 0, 0, 1);
+gl.disable(gl.DEPTH_TEST);
+gl.enable(gl.BLEND);
+
+let last = performance.now();
+let time = 0;
+let running = true;
+
+document.addEventListener("visibilitychange", () => {
+  running = !document.hidden;
+  if (running) last = performance.now();
+});
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (!running) return;
+
+  const dt = Math.min(now - last, 50) / 1000;
+  last = now;
+  time += dt;
+
+  if (!dragging) angle += CONFIG.speed * 60 * dt;
+
+  // 吹蜡烛的进度
+  if (blow !== blowTarget) {
+    blow += (blowTarget - blow > 0 ? 1 : -1) * dt * 0.9;
+    blow = Math.max(0, Math.min(1, blow));
+    if (Math.abs(blow - blowTarget) < 0.02) blow = blowTarget;
+  }
+
+  gl.clear(gl.COLOR_BUFFER_BIT);
+
+  gl.uniform1f(loc.uAngle, angle);
+  gl.uniform1f(loc.uAspect, glCanvas.width / glCanvas.height);
+  gl.uniform1f(loc.uSizeScale, glCanvas.height / 900);
+  gl.uniform1f(loc.uZoom, Math.max(0.52, Math.min(1, (glCanvas.width / glCanvas.height) / 1.35)));
+  gl.uniform1f(loc.uTime, time);
+  gl.uniform1f(loc.uTwinkle, 0.12);
+  gl.uniform1f(loc.uBlow, blow);
+  gl.uniform1f(loc.uOffsetY, offsetY);
+
+  if (CONFIG.bloom > 0) {
+    gl.uniform1f(loc.uSizeMul, 2.8);
+    gl.uniform1f(loc.uAlpha, CONFIG.bloom);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.drawArrays(gl.POINTS, 0, COUNT);
+  }
+
+  gl.uniform1f(loc.uSizeMul, 1.0);
+  gl.uniform1f(loc.uAlpha, CONFIG.glow);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.drawArrays(gl.POINTS, 0, COUNT);
+
+  drawConfetti(dt, time);
+}
+
+requestAnimationFrame(frame);
+setTimeout(() => document.getElementById("hint").classList.add("hide"), 7000);
+</script>
+</body>
+</html>
